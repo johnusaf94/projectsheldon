@@ -1,0 +1,15 @@
+# Virtual environment. Machine-specific and large; recreate with:
+#   python -m venv venv
+venv/
+.venv/
+
+# Byte-compiled Python
+__pycache__/
+*.py[cod]
+
+# PyCharm project metadata
+.idea/
+
+# Claude Code local settings. Holds a permission allowlist containing
+# absolute paths from this machine, so it is deliberately not published.
+.claude/settings.local.json

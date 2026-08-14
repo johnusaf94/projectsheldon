@@ -1,0 +1,4 @@
+# Store every text file with LF endings regardless of the platform it was
+# authored on. Without this, files committed from Windows carry CRLF into the
+# repository and every later checkout on another platform shows a diff.
+* text=auto eol=lf
