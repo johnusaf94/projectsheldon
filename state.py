@@ -13,12 +13,19 @@ from typing import Any, Dict, List, Optional
 # nowhere else; a phase outside this set means the state machine is broken.
 PHASE_INVESTIGATE = "INVESTIGATE"
 PHASE_BUILD = "BUILD"
+PHASE_VERIFY = "VERIFY"
 PHASE_REVIEW = "REVIEW"
 PHASE_DONE = "DONE"
+PHASE_FAILED_VERIFY = "FAILED_VERIFY"
 PHASE_FAILED_REVIEW = "FAILED_REVIEW"
 PHASE_ERROR = "ERROR"
 
-TERMINAL_PHASES = (PHASE_DONE, PHASE_FAILED_REVIEW, PHASE_ERROR)
+TERMINAL_PHASES = (
+    PHASE_DONE,
+    PHASE_FAILED_VERIFY,
+    PHASE_FAILED_REVIEW,
+    PHASE_ERROR,
+)
 
 VERDICT_PASS = "PASS"
 VERDICT_REVISE = "REVISE"
@@ -112,13 +119,39 @@ class AgentResult:
 
 
 @dataclass
+class ArtifactFile:
+    """One file the Builder declared, before it reaches disk.
+
+    Held in memory through VERIFY and REVIEW so a rejected artifact never
+    lands in the output folder at all.
+    """
+
+    path: str
+    language: str = ""
+    content: str = ""
+
+    def is_python(self):
+        return self.language in ("python", "python3", "py") or self.path.endswith(".py")
+
+    def __str__(self):
+        return "%s (%d chars)" % (self.path, len(self.content))
+
+
+@dataclass
 class TranscriptEntry:
-    """One line of the run log, kept so a finished run can be explained."""
+    """One line of the run log, kept so a finished run can be explained.
+
+    `ok` marks whether this step accepted what it was given. It is carried as
+    a field rather than left to be inferred from the wording of `detail`,
+    because counting rejections is how the cost of a gate gets measured and
+    that count should not depend on parsing prose.
+    """
 
     phase: str
     agent: str
     detail: str
     usage: Usage = field(default_factory=Usage)
+    ok: bool = True
 
     def __str__(self):
         return "[%s] %s: %s" % (self.phase, self.agent, self.detail)
@@ -137,15 +170,24 @@ class TaskState:
     artifact: str = ""
     review_notes: str = ""
 
+    # Files extracted from the latest artifact, and what the syntax gate said
+    # about them. Both are replaced, not appended to, on every BUILD.
+    files: List[ArtifactFile] = field(default_factory=list)
+    verify_notes: str = ""
+
+    # Set once the run has finished and its files have been placed on disk.
+    written_paths: List[str] = field(default_factory=list)
+
     transcript: List[TranscriptEntry] = field(default_factory=list)
     error: Optional[str] = None
 
-    def record(self, agent, detail, usage=None):
+    def record(self, agent, detail, usage=None, ok=True):
         entry = TranscriptEntry(
             phase=self.phase,
             agent=agent,
             detail=detail,
             usage=usage or Usage(),
+            ok=ok,
         )
         self.transcript.append(entry)
         return entry

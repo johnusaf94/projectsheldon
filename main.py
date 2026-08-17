@@ -4,21 +4,25 @@
     python main.py --list-models
     python main.py --goal "Write a function that parses an ISO 8601 duration"
     python main.py --goal "..." --model qwen3-8b --verbose
+    python main.py --goal "..." --no-write        (produce, do not save)
 """
 
 import argparse
+import os
 import sys
 
+import artifacts
 import config
 from lmstudio_client import LMStudioClient, LMStudioError
 from orchestrator import Orchestrator
-from state import PHASE_DONE, PHASE_FAILED_REVIEW
+from state import PHASE_DONE, PHASE_FAILED_REVIEW, PHASE_FAILED_VERIFY
 from tools import build_default_registry
 
 EXIT_OK = 0
 EXIT_FAILED_REVIEW = 1
 EXIT_ERROR = 2
 EXIT_UNREACHABLE = 3
+EXIT_FAILED_VERIFY = 4
 
 
 def parse_args(argv):
@@ -41,6 +45,20 @@ def parse_args(argv):
         "--no-tools",
         action="store_true",
         help="run the investigator without workspace access",
+    )
+    parser.add_argument(
+        "--output-dir",
+        help="where accepted files are written (default: %s/)" % config.OUTPUT_DIR,
+    )
+    parser.add_argument(
+        "--no-write",
+        action="store_true",
+        help="run the loop but leave the filesystem untouched",
+    )
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="replace files that already exist in the output folder",
     )
     parser.add_argument("--verbose", "-v", action="store_true", help="show each phase")
     parser.add_argument(
@@ -82,7 +100,20 @@ def preflight(client):
     return chat_models
 
 
-def print_report(state):
+def apply_artifacts(state, output_root, overwrite):
+    """Place an accepted run's files on disk. Returns the refusals.
+
+    Only ever called for a run that reached DONE, so an artifact the Reviewer
+    rejected never touches the filesystem.
+    """
+    written, refused = artifacts.write_files(
+        state.files, output_root, overwrite=overwrite
+    )
+    state.written_paths = written
+    return refused
+
+
+def print_report(state, refused=None, output_root=None):
     print("\n" + "=" * 70)
     print("GOAL: %s" % state.goal)
     print("PHASE: %s" % state.phase)
@@ -94,6 +125,24 @@ def print_report(state):
 
     for entry in state.transcript:
         print("  %s" % entry)
+
+    if state.files:
+        print("\nFILES: %s" % ", ".join(str(f) for f in state.files))
+
+    if state.written_paths:
+        base = output_root or ""
+        print("\nWRITTEN to %s:" % base)
+        for path in state.written_paths:
+            print("  %s" % (os.path.relpath(path, base) if base else path))
+
+    for path, reason in refused or []:
+        print("  NOT written: %s -- %s" % (path, reason))
+
+    if state.verify_notes:
+        print("\n" + "-" * 70)
+        print("VERIFY")
+        print("-" * 70)
+        print(state.verify_notes)
 
     if state.artifact:
         print("\n" + "-" * 70)
@@ -155,10 +204,22 @@ def main(argv=None):
         print("\ninterrupted", file=sys.stderr)
         return EXIT_ERROR
 
-    print_report(state)
+    output_root = config.output_root(args.output_dir)
+
+    refused = []
+    if state.phase == PHASE_DONE and not args.no_write:
+        refused = apply_artifacts(state, output_root, args.overwrite)
+
+    print_report(state, refused=refused, output_root=output_root)
 
     if state.phase == PHASE_DONE:
+        # A run that produced files but could not save any of them has not
+        # done what was asked, so it does not get to exit 0.
+        if refused and not state.written_paths:
+            return EXIT_ERROR
         return EXIT_OK
+    if state.phase == PHASE_FAILED_VERIFY:
+        return EXIT_FAILED_VERIFY
     if state.phase == PHASE_FAILED_REVIEW:
         return EXIT_FAILED_REVIEW
     return EXIT_ERROR
