@@ -3,6 +3,9 @@
 venv/
 .venv/
 
+# Generated artifacts from a run. Reproducible output, not source.
+output/
+
 # Byte-compiled Python
 __pycache__/
 *.py[cod]

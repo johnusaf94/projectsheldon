@@ -120,6 +120,26 @@ MAX_TOOL_CALLS = _env_int("SHELDON_MAX_TOOL_CALLS", 5)
 MAX_TOOL_RESULT_CHARS = _env_int("SHELDON_MAX_TOOL_RESULT_CHARS", 6000)
 
 
+# --- Output ----------------------------------------------------------------
+
+# Same folder server.PROJECT_ROOT points at, computed here so config stays a
+# leaf module that imports nothing of ours.
+PROJECT_ROOT = os.path.realpath(os.path.dirname(os.path.abspath(__file__)))
+
+# Generated files land in their own folder rather than the project root, so a
+# run cannot overwrite the engine's own source. A relative value is taken from
+# PROJECT_ROOT; an absolute one is used as given.
+OUTPUT_DIR = _env_str("SHELDON_OUTPUT_DIR", "output")
+
+
+def output_root(override=None):
+    """Absolute path of the folder generated files are written into."""
+    value = override or OUTPUT_DIR
+    if not os.path.isabs(value):
+        value = os.path.join(PROJECT_ROOT, value)
+    return os.path.realpath(value)
+
+
 def temperature_for(role):
     return TEMPERATURE.get(role, 0.2)
 
