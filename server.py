@@ -50,6 +50,25 @@ INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
 
 
+def set_project_root(path):
+    """Point the workspace tools at a different folder. Returns the old one.
+
+    Exists for one reason: evaluation. A benchmark whose Investigator can list
+    and read the repository can also read the task definitions that grade it,
+    which turns a measurement of the loop into a measurement of whether the
+    model found the answer key. The eval harness swaps in an isolated folder
+    so that cannot happen.
+
+    Not part of the MCP surface -- no tool or protocol method reaches this,
+    so a client cannot relocate the containment boundary it is confined by.
+    """
+    global PROJECT_ROOT
+
+    previous = PROJECT_ROOT
+    PROJECT_ROOT = os.path.realpath(path)
+    return previous
+
+
 def log(message):
     """Diagnostics go to stderr; stdout carries protocol traffic only."""
     sys.stderr.write("[%s] %s\n" % (SERVER_NAME, message))
